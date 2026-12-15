@@ -1,0 +1,60 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.19/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.19",
+  "version": "1.0.0",
+  "id": "{{BOT_APP_ID}}",
+  "developer": {
+    "name": "Teams OBO Foundry Sample",
+    "websiteUrl": "https://{{BOT_APP_FQDN}}",
+    "privacyUrl": "https://{{BOT_APP_FQDN}}/privacy",
+    "termsOfUseUrl": "https://{{BOT_APP_FQDN}}/terms"
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "name": {
+    "short": "Foundry OBO Bot",
+    "full": "Teams Bot SSO + APIM + OBO -> Microsoft Foundry"
+  },
+  "description": {
+    "short": "Teams SSO & OBO で Microsoft Foundry Agent を呼び出すサンプル Bot",
+    "full": "Teams Bot SSO (signin/tokenExchange) + APIM + 認証認可モジュール (OBO) 経由で Microsoft Foundry Responses API / Agent を呼び出します。"
+  },
+  "accentColor": "#0078D4",
+  "bots": [
+    {
+      "botId": "{{BOT_APP_ID}}",
+      "scopes": [
+        "personal"
+      ],
+      "supportsFiles": false,
+      "isNotificationOnly": false,
+      "commandLists": [
+        {
+          "scopes": [
+            "personal"
+          ],
+          "commands": [
+            {
+              "title": "logout",
+              "description": "キャッシュされた SSO トークンからサインアウトして再認証します"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    "identity",
+    "messageTeamMembers"
+  ],
+  "validDomains": [
+    "token.botframework.com",
+    "{{BOT_APP_FQDN}}"
+  ],
+  "webApplicationInfo": {
+    "id": "{{BOT_APP_ID}}",
+    "resource": "api://botid-{{BOT_APP_ID}}"
+  }
+}
