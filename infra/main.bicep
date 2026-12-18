@@ -337,11 +337,11 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
             memory: '1Gi'
           }
           env: [
-            { name: 'MICROSOFT_APP_TYPE', value: 'SingleTenant' }
-            { name: 'MICROSOFT_APP_ID', value: botAppClientId }
-            { name: 'MICROSOFT_APP_PASSWORD', secretRef: 'bot-app-password' }
-            { name: 'MICROSOFT_APP_TENANT_ID', value: entraTenantId }
-            { name: 'OAUTH_CONNECTION_NAME', value: oauthConnectionName }
+            // Microsoft 365 Agents SDK settings (read directly by the SDK)
+            { name: 'CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID', value: botAppClientId }
+            { name: 'CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET', secretRef: 'bot-app-password' }
+            { name: 'CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID', value: entraTenantId }
+            { name: 'AGENTAPPLICATION__USERAUTHORIZATION__HANDLERS__FOUNDRY__SETTINGS__AZUREBOTOAUTHCONNECTIONNAME', value: oauthConnectionName }
             { name: 'APIM_RESPONSES_URL', value: apimResponsesUrl }
             { name: 'FOUNDRY_AGENT_NAME', value: foundryAgentName }
             { name: 'FOUNDRY_MODEL', value: foundryModelName }

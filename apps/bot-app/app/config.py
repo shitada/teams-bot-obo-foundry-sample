@@ -6,16 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Settings for the APIM / Foundry call.
+
+    Bot identity and the Azure Bot OAuth connection are read by the Microsoft 365 Agents SDK directly from:
+      CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID / CLIENTSECRET / TENANTID
+      AGENTAPPLICATION__USERAUTHORIZATION__HANDLERS__FOUNDRY__SETTINGS__AZUREBOTOAUTHCONNECTIONNAME
+    """
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    # Azure Bot Service credentials (SingleTenant recommended)
-    microsoft_app_type: str = Field("SingleTenant", alias="MICROSOFT_APP_TYPE")
-    microsoft_app_id: str = Field(..., alias="MICROSOFT_APP_ID")
-    microsoft_app_password: str = Field(..., alias="MICROSOFT_APP_PASSWORD")
-    microsoft_app_tenant_id: str = Field(..., alias="MICROSOFT_APP_TENANT_ID")
-
-    # Azure Bot Service OAuth Connection name configured for Teams SSO -> auth-obo-module
-    oauth_connection_name: str = Field("FoundryOboConnection", alias="OAUTH_CONNECTION_NAME")
 
     # Downstream APIM endpoint fronting Microsoft Foundry Responses API
     apim_responses_url: str = Field(..., alias="APIM_RESPONSES_URL")
@@ -25,19 +23,12 @@ class Settings(BaseSettings):
     foundry_agent_name: str = Field("", alias="FOUNDRY_AGENT_NAME")
     foundry_model: str = Field("gpt-4.1", alias="FOUNDRY_MODEL")
 
-    # HTTP timeout (seconds) for APIM -> OBO -> Foundry call
-    apim_timeout_seconds: float = Field(22.0, alias="APIM_TIMEOUT_SECONDS")
+    # HTTP timeout (seconds) for APIM -> OBO -> Foundry call. The Agents SDK acknowledges the activity immediately
+    # and replies asynchronously, so this only needs to cover cold starts of APIM / Container Apps.
+    apim_timeout_seconds: float = Field(60.0, alias="APIM_TIMEOUT_SECONDS")
 
     port: int = Field(3978, alias="PORT")
     log_level: str = Field("INFO", alias="LOG_LEVEL")
-
-    def to_bot_auth_config(self) -> dict[str, str]:
-        return {
-            "MicrosoftAppType": self.microsoft_app_type,
-            "MicrosoftAppId": self.microsoft_app_id,
-            "MicrosoftAppPassword": self.microsoft_app_password,
-            "MicrosoftAppTenantId": self.microsoft_app_tenant_id,
-        }
 
 
 @lru_cache

@@ -6,7 +6,7 @@
 
 ## 1. アプリの概要
 
-- **言語・ランタイム**: Python 3.12+（`aiohttp` + `botbuilder-core` / `FastAPI` + `PyJWT` + `MSAL`）
+- **言語・ランタイム**: Python 3.12（コンテナは `python:3.12-slim`）。`bot-app` は **Microsoft 365 Agents SDK for Python**（`aiohttp`）、`auth-obo-module` は `FastAPI` + `PyJWT` + `MSAL`）
 - **ホスティング構成**: Azure Container Apps 上で **Bot アプリケーション（`bot-app`）** と **認証認可モジュール（`auth-obo-module`）** を別 Container App として分割構成（いずれも `minReplicas: 1` でコールドスタート対策）
 - **認証・認可（2 段階トークン連携）**:
   1. **Teams SSO**: Azure Bot Service の OAuth Connection と Teams マニフェストの `webApplicationInfo` により、サインイン済みユーザーの委任トークン（Audience = 認証認可モジュール）をサイレント取得
@@ -84,12 +84,12 @@ teams-bot-obo-foundry-sample/
 │   │   └── requirements.txt
 │   └── bot-app/                       # Container App: Teams Bot ハンドラー
 │       ├── app/
-│       │   ├── main.py                # aiohttp サーバー (GET /healthz, POST /api/messages)
-│       │   ├── config.py              # Bot 認証・OAuth Connection・APIM / Agent 設定
-│       │   ├── bot.py                 # Teams SSO (signin/tokenExchange / verifyState / logout)
+│       │   ├── main.py                # aiohttp サーバー (GET /healthz, POST /api/messages / JWT 認証ミドルウェア)
+│       │   ├── config.py              # APIM / Foundry Agent 設定（Bot 認証は SDK が環境変数から直接読込）
+│       │   ├── agent.py               # Agents SDK 構成 (AgentApplication)・メッセージ / logout ハンドラー
 │       │   └── apim_client.py         # APIM 経由 Foundry Responses API 呼出・ツール結果抽出
 │       ├── tests/
-│       │   └── test_bot_app.py        # APIM クライアント・Responses API パース単体テスト
+│       │   └── test_bot_app.py        # ハンドラー・APIM クライアント・認証ミドルウェア単体テスト
 │       ├── Dockerfile                 # Python 3.12-slim コンテナ定義 (非 root 実行)
 │       ├── pyproject.toml             # 依存関係・pytest 設定
 │       └── requirements.txt
@@ -148,7 +148,7 @@ flowchart LR
 ## 5. 処理シーケンス
 
 1. **利用者が Teams でチャット送信**: Teams アプリ（`Foundry OBO Bot`）へメッセージを送信します。
-2. **Teams SSO（サイレント認証）**: `bot-app` が Bot Service の `UserTokenClient` を確認し、未キャッシュなら `OAuthCard`（`tokenExchangeResource` 付き）を返却。Teams クライアントが自動で `signin/tokenExchange` を送信し、Bot Service の OAuth Connection が **`auth-obo-module` 宛ての利用者委任トークン**（`aud=api://<AuthOboAppId>`, `azp=<BotAppId>`）へ交換します。
+2. **Teams SSO（サイレント認証）**: `bot-app`（Microsoft 365 Agents SDK）が、`auth_handlers` を付けたメッセージルートで Azure Bot Service の OAuth Connection から利用者トークンを確認します。未取得の場合は SDK がサインインカード（`tokenExchangeResource` 付き）を返却し、Teams クライアントが自動で `signin/tokenExchange` を送信、Bot Service の OAuth Connection が **`auth-obo-module` 宛ての利用者委任トークン**（`aud=api://<AuthOboAppId>`, `azp=<BotAppId>`）へ交換します。サインイン完了後は SDK が元のメッセージを自動で再実行します（`typing` 表示も SDK が自動送信）。
 3. **APIM へのリクエスト送信**: `bot-app` は `typing` Activity を送信しつつ、取得した利用者トークンを `Authorization: Bearer` に付与して APIM（`POST /foundry/responses`）を呼び出します。
 4. **APIM → 認証認可モジュール（検証＋OBO 交換）**: APIM の Inbound ポリシーが `<send-request>` で `auth-obo-module`（`POST /obo/token`）を呼び出します。`auth-obo-module` は JWKS 署名検証・`tid`/`oid` チェック・呼び出し元アプリ（`azp`/`appid`）照合を行い、MSAL で Entra ID から **`https://ai.azure.com/.default`** スコープの OBO トークンを取得して返却します。
 5. **Foundry Responses API（Agent + Code Interpreter）実行**: APIM が `Authorization: Bearer` を OBO 後トークンへ差し替えて Microsoft Foundry の `POST {project_endpoint}/openai/v1/responses`（`agent_reference: teams-obo-agent`）を呼び出し、Foundry 側で `code_interpreter` ツールを実行して回答を生成します。
@@ -199,7 +199,7 @@ sequenceDiagram
 - **配置先 Container Apps Environment（CAE）の考え方（前段 CAE 同居 vs 後段バックエンド側 CAE 配置）**:
   - 本サンプルでは最小構成として `bot-app` と `auth-obo-module` を同一の Container Apps Environment（CAE）上に配置していますが、**Container App 自体が分かれていれば、APIM より後段（バックエンド側）の別 CAE に `auth-obo-module` を新規作成しても、アプリ実装・Entra ID 設定・OBO の仕組み自体は全く同じ**です（APIM の Named Value `AuthOboModuleUrl` の向き先 URL を変更するだけで動作します）。
   - 違いが出るのは **ネットワーク境界（VNet / 公開範囲）の整理のしやすさ** です。外部公開が必要な前段（`bot-app`）と、APIM からのみ呼び出される後段（`auth-obo-module`）で CAE を分けておくと、後段 CAE 側を VNet 閉域（Internal）にして `auth-obo-module` を外部非公開にしやすくなります（※同一 CAE 上でも `bot-app` を External、`auth-obo-module` を Internal に混在させることは可能です）。
-- **同期レスポンス要件とコールドスタート対策**: Teams Bot の同期応答制限（15〜25 秒）を考慮し、両 Container App とも `minReplicas: 1` を設定しています。また Foundry 呼び出し直前に `typing` Activity を送信し、体感を向上させています。
+- **コールドスタート対策**: 両 Container App とも `minReplicas: 1` を設定しています。Agents SDK は受信した Activity に即座に `202` を返して非同期に応答し、処理中は `typing` を自動送信するため、Teams の同期応答制限（15〜25 秒）には掛かりません。APIM（Consumption SKU）がアイドル後に遅くなる場合に備え、`bot-app` から APIM への HTTP タイムアウトは `APIM_TIMEOUT_SECONDS`（既定 60 秒）で調整できます。
 - **APIM からの呼び出し元保護**: サンプル最小構成では APIM（Consumption SKU）から接続するため `auth-obo-module` を External Ingress にしていますが、共有鍵ヘッダー（`X-Auth-Module-Key`）と厳格な Entra ID JWT 検証（`tid` / `oid` / `azp`）を必須にしています。
 
 ---
@@ -250,5 +250,4 @@ az account set --subscription <your-subscription-id>
    - 送信例: `1から100までの素数の合計をPythonで計算して`
    - 応答例: `1から100までの素数の合計は「1060」です。` / *`使用ツール: code_interpreter_call`*
 5. SSO を再テストしたい場合は `logout` と送信してトークンキャッシュをクリアできます。
-
-
+6. 利用ユーザーごとに Foundry リソースへの **`Azure AI User`** ロールが必要です。付与が無いユーザーは、OBO までは成功しても Foundry 側で `HTTP 403` になります（付与後の反映には数分かかる場合があります）。
